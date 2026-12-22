@@ -65,7 +65,11 @@ jobs:
           mkdir -p toolchain
           cd toolchain
           wget -q https://github.com/Mandi-Sa/clang/releases/download/amd64-kernel-arm_static-22/llvm22.0.0-binutils2.44_amd64-kernel-arm_static-20251116.7z
-          7za x llvm22.0.0-binutils2.44_amd64-kernel-arm_static-20251116.7z
+          7za x llvm22.0.0-binutils2.44_amd64-kernel-arm_static-20251116.7z -y || true
+          # 7-Zip 26 blocks link-via-link symlinks; recreate the 3 clang aliases manually
+          ln -sf clang bin/clang++
+          ln -sf clang bin/clang-cl
+          ln -sf clang bin/clang-cpp
           rm llvm22.0.0-binutils2.44_amd64-kernel-arm_static-20251116.7z
       
       - name: Set up SukiSU

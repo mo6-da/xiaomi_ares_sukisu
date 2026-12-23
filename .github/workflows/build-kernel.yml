@@ -99,7 +99,11 @@ jobs:
       - name: Patch Kernel
         working-directory: kernel
         run: |
-          patch -p1 < $GITHUB_WORKSPACE/Patches/susfs-syscall-hooks.patch
+          # SukiSU-Nova 'builtin' (v3.0.1) already ships SUSFS v2.4.0 with
+          # SUSFS_INLINE_HOOK; the external susfs-syscall-hooks.patch targets
+          # legacy KSU hook symbols (ksu_input_hook, ksu_handle_devpts,
+          # ksu_execveat_hook, ksu_vfs_read_hook) which do not exist here.
+          echo "Skipping legacy susfs-syscall-hooks.patch (builtin uses SUSFS_INLINE_HOOK)"
 
       - name: Apply KernelPatch for SUSFS (integrated 2.2.00)
         working-directory: kernel

@@ -99,11 +99,16 @@ jobs:
       - name: Patch Kernel
         working-directory: kernel
         run: |
-          # SukiSU-Nova 'builtin' (v3.0.1) already ships SUSFS v2.4.0 with
-          # SUSFS_INLINE_HOOK; the external susfs-syscall-hooks.patch targets
-          # legacy KSU hook symbols (ksu_input_hook, ksu_handle_devpts,
-          # ksu_execveat_hook, ksu_vfs_read_hook) which do not exist here.
-          echo "Skipping legacy susfs-syscall-hooks.patch (builtin uses SUSFS_INLINE_HOOK)"
+          # Minimal manual hook for SukiSU-Nova builtin (v3.0.1-c776d8ab) on U-dev 4.14.
+          # Only calls symbols confirmed present in this builtin driver:
+          #   ksu_handle_execveat -> init second_stage (apply_kernelsu_rules, selinux_hide,
+          #                          on_post_fs_data) + su->ksud sucompat
+          #   ksu_handle_sys_read  -> ksu_install_rc_hook (inject ksud start into init.rc)
+          # Avoids the 4 legacy symbols that caused run7 link failure:
+          #   ksu_input_hook, ksu_handle_devpts, ksu_execveat_hook, ksu_vfs_read_hook
+          echo "Applying minimal manual hook patch"
+          patch -p1 < $GITHUB_WORKSPACE/Patches/manual_hook_minimal.patch
+          grep -n "ksu_handle_execveat\|ksu_handle_sys_read" fs/exec.c fs/read_write.c
 
       - name: Apply KernelPatch for SUSFS (integrated 2.2.00)
         working-directory: kernel

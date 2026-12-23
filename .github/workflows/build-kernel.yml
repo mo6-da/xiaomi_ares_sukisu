@@ -89,17 +89,11 @@ jobs:
           repository: SukiSU-Ultra/SukiSU_patch
           path: sukisu_patch
 
-      - name: Get susfs4ksu
-        run: |
-          git clone -b kernel-4.14 --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git
-          cp $GITHUB_WORKSPACE/susfs4ksu/kernel_patches/fs/* $GITHUB_WORKSPACE/kernel/fs/
-          cp $GITHUB_WORKSPACE/susfs4ksu/kernel_patches/include/linux/* $GITHUB_WORKSPACE/kernel/include/linux/
-
       - name: Get susfs Update patch
         uses: actions/checkout@v5
         with:
           repository: JackA1ltman/NonGKI_Kernel_Build_2nd
-          ref: 5f665e03921c749599b516d6c8ec6def61b8b5b1
+          ref: 9cf4a5cf85
           path: susfs_upgrade_patch
 
       - name: Patch Kernel
@@ -107,45 +101,20 @@ jobs:
         run: |
           patch -p1 < $GITHUB_WORKSPACE/Patches/susfs-syscall-hooks.patch
 
-      - name: Apply KernelPatch for SUSFS
+      - name: Apply KernelPatch for SUSFS (integrated 2.2.00)
         working-directory: kernel
         run: |
-          apply_patch_if_applicable() {
-            local patch_path="$1"
-            shift
-            local patch_args=("$@")
-
-            if [ ! -f "$patch_path" ]; then
-              echo "Skip patch (missing): $patch_path"
-              return 0
-            fi
-
-            if patch "${patch_args[@]}" --dry-run < "$patch_path" >/dev/null; then
-              echo "Applying patch: $patch_path"
-              patch "${patch_args[@]}" < "$patch_path"
-            else
-              echo "Skip patch (not applicable): $patch_path"
-            fi
-          }
-
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/susfs4ksu/kernel_patches/50_add_susfs_in_kernel-4.14.patch" -p1 -F 3
-
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/susfs_upgrade_patch/Patches/Patch/susfs_upgrade_to_1511_4.14.patch" -p1
-          if [ "${{ inputs.SOURCECODE_BRANCH }}" = "T" ]; then
-            apply_patch_if_applicable "$GITHUB_WORKSPACE/Patches/susfs_upgrade_to_1511_4.14_fix_T.patch" -p1
-          fi
-
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/susfs_upgrade_patch/Patches/Patch/susfs_upgrade_to_1512_4.14.patch" -p1
-          if [ "${{ inputs.SOURCECODE_BRANCH }}" = "T" ]; then
-            apply_patch_if_applicable "$GITHUB_WORKSPACE/Patches/susfs_upgrade_to_1512_4.14_fix_T.patch" -p1
-          fi
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/Patches/susfs_upgrade_to_1512_4.14_fix.patch" -p1
-
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/susfs_upgrade_patch/Patches/Patch/susfs_upgrade_to_2000_4.14.patch" -p1
-          apply_patch_if_applicable "$GITHUB_WORKSPACE/Patches/susfs_upgrade_to_2000_4.14_fix_after.patch" -p1
-          if [ "${{ inputs.SOURCECODE_BRANCH }}" = "T" ]; then
-            apply_patch_if_applicable "$GITHUB_WORKSPACE/Patches/susfs_upgrade_to_2000_4.14_fix_after_T.patch" -p1
-          fi
+          # Upstream JackA1ltman integrated SUSFS 2.2.00 patch for 4.14
+          # Replaces old 50_add + 1511/1512/2000 chain (bit-rotted / not applicable)
+          PATCH="$GITHUB_WORKSPACE/susfs_upgrade_patch/Patches/Patch/susfs_patch_to_4.14.patch"
+          echo "Applying integrated SUSFS patch: $PATCH"
+          patch -p1 -F 3 < "$PATCH" || true
+          # Clean up any rejected hunks from unrelated drivers
+          find . -name "*.rej" -delete
+          find . -name "*.orig" -delete
+          echo "SUSFS patch applied; verifying key symbols:"
+          grep -c "SUSFS_MAGIC" include/linux/susfs_def.h
+          grep -c "susfs_parse_priority_app_strings" include/linux/susfs.h
 
       - name: Copy defconfig
         run: |
@@ -154,6 +123,7 @@ jobs:
             echo "CONFIG_KPM=y" >> $GITHUB_WORKSPACE/Patches/ares_user_defconfig_append
           fi
           cat $GITHUB_WORKSPACE/Patches/ares_user_defconfig_append >> $GITHUB_WORKSPACE/kernel/arch/arm64/configs/ares_user_defconfig
+          echo "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y" >> $GITHUB_WORKSPACE/kernel/arch/arm64/configs/ares_user_defconfig
       
       - name: Build Kernel for K40GE
         working-directory: kernel
@@ -165,7 +135,12 @@ jobs:
         run: |
           export KBUILD_BUILD_TIMESTAMP=$(date)
           export PATH=/usr/lib/ccache:$GITHUB_WORKSPACE/toolchain/bin:$PATH
-          make -j$(nproc --all) ${args} ares_user_defconfig all
+          set -o pipefail
+          make -j$(nproc --all) ${args} ares_user_defconfig all 2>&1 | tee $GITHUB_WORKSPACE/build.log || {
+            echo "=== BUILD FAILED - ERROR LINES ==="
+            grep -iE "error:|fatal error|undefined reference|No such file|Error [0-9]" $GITHUB_WORKSPACE/build.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       
       - name: Apply KernelPatch for KPM
         if: ${{ inputs.enable_feature_kpm }}

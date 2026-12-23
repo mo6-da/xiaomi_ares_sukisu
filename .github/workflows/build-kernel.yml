@@ -106,15 +106,21 @@ jobs:
         run: |
           # Upstream JackA1ltman integrated SUSFS 2.2.00 patch for 4.14
           # Replaces old 50_add + 1511/1512/2000 chain (bit-rotted / not applicable)
+          # NOTE: exclude fs/proc/task_mmu.c because upstream hunk targets newer
+          # 4.14 show_smap(m, v, is_pid) while U-dev uses show_smap(m, v).
           PATCH="$GITHUB_WORKSPACE/susfs_upgrade_patch/Patches/Patch/susfs_patch_to_4.14.patch"
-          echo "Applying integrated SUSFS patch: $PATCH"
-          patch -p1 -F 3 < "$PATCH" || true
+          echo "Applying integrated SUSFS patch (excluding task_mmu.c): $PATCH"
+          patch -p1 -F 3 --exclude='task_mmu.c' < "$PATCH" || true
           # Clean up any rejected hunks from unrelated drivers
           find . -name "*.rej" -delete
           find . -name "*.orig" -delete
+          # Apply U-dev adapted task_mmu.c SUSFS hooks
+          echo "Applying U-dev adapted task_mmu.c SUSFS patch"
+          patch -p1 < $GITHUB_WORKSPACE/Patches/task_mmu_udev_susfs.patch
           echo "SUSFS patch applied; verifying key symbols:"
           grep -c "SUSFS_MAGIC" include/linux/susfs_def.h
           grep -c "susfs_parse_priority_app_strings" include/linux/susfs.h
+          grep -c "SUSFS_IS_INODE_SUS_MAP" fs/proc/task_mmu.c
 
       - name: Copy defconfig
         run: |
